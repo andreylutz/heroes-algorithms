@@ -4,74 +4,91 @@ import com.battle.heroes.army.Unit;
 import com.battle.heroes.army.programs.Edge;
 import com.battle.heroes.army.programs.UnitTargetPathFinder;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import java.util.Queue;
 
 public class UnitTargetPathFinderImpl implements UnitTargetPathFinder {
     private static final int WIDTH = 27;
     private static final int HEIGHT = 21;
-    private static final int[][] DIRECTIONS = {
-            {-1, 0}, {1, 0}, {0, -1}, {0, 1}
-    };
 
     @Override
     public List<Edge> getTargetPath(Unit attackUnit, Unit targetUnit, List<Unit> existingUnitList) {
-        int startX = attackUnit.getxCoordinate();
-        int startY = attackUnit.getyCoordinate();
-        int targetX = targetUnit.getxCoordinate();
-        int targetY = targetUnit.getyCoordinate();
+        int startCell = toCellIndex(attackUnit.getxCoordinate(), attackUnit.getyCoordinate());
+        int targetCell = toCellIndex(targetUnit.getxCoordinate(), targetUnit.getyCoordinate());
 
-        boolean[][] blocked = new boolean[WIDTH][HEIGHT];
-        for (Unit unit : existingUnitList) {
-            if (unit.isAlive()) {
-                blocked[unit.getxCoordinate()][unit.getyCoordinate()] = true;
-            }
-        }
+        boolean[] blocked = buildBlockedCells(existingUnitList);
         // Начало и цель допустимы, даже если они есть в existingUnitList.
-        blocked[startX][startY] = false;
-        blocked[targetX][targetY] = false;
+        blocked[startCell] = false;
+        blocked[targetCell] = false;
 
-        boolean[][] visited = new boolean[WIDTH][HEIGHT];
-        Edge[][] previous = new Edge[WIDTH][HEIGHT];
-        Queue<Edge> queue = new ArrayDeque<>();
-        queue.add(new Edge(startX, startY));
-        visited[startX][startY] = true;
+        // -1 означает, что клетка ещё не попала в очередь.
+        int[] previous = new int[WIDTH * HEIGHT];
+        Arrays.fill(previous, -1);
+        previous[startCell] = startCell;
 
-        while (!queue.isEmpty()) {
-            Edge current = queue.remove();
-            int x = current.getX();
-            int y = current.getY();
-            if (x == targetX && y == targetY) {
-                return restorePath(current, previous);
+        int[] queue = new int[WIDTH * HEIGHT];
+        int head = 0;
+        int tail = 0;
+        queue[tail++] = startCell;
+
+        while (head < tail) {
+            int currentCell = queue[head++];
+            if (currentCell == targetCell) {
+                return restorePath(startCell, targetCell, previous);
             }
+            int x = currentCell % WIDTH;
+            int y = currentCell / WIDTH;
 
-            for (int[] direction : DIRECTIONS) {
-                int nextX = x + direction[0];
-                int nextY = y + direction[1];
-                if (nextX < 0 || nextX >= WIDTH || nextY < 0 || nextY >= HEIGHT) {
-                    continue;
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    if (dx == 0 && dy == 0) {
+                        continue;
+                    }
+                    int nextX = x + dx;
+                    int nextY = y + dy;
+                    if (!isInsideField(nextX, nextY)) {
+                        continue;
+                    }
+                    int nextCell = toCellIndex(nextX, nextY);
+                    if (blocked[nextCell] || previous[nextCell] != -1) {
+                        continue;
+                    }
+                    previous[nextCell] = currentCell;
+                    queue[tail++] = nextCell;
                 }
-                if (blocked[nextX][nextY] || visited[nextX][nextY]) {
-                    continue;
-                }
-                visited[nextX][nextY] = true;
-                previous[nextX][nextY] = current;
-                queue.add(new Edge(nextX, nextY));
             }
         }
         return List.of();
     }
 
-    private List<Edge> restorePath(Edge end, Edge[][] previous) {
-        List<Edge> path = new ArrayList<>();
-        Edge current = end;
-        while (current != null) {
-            path.add(current);
-            current = previous[current.getX()][current.getY()];
+    private boolean[] buildBlockedCells(List<Unit> units) {
+        boolean[] blocked = new boolean[WIDTH * HEIGHT];
+        for (Unit unit : units) {
+            if (unit.isAlive()) {
+                blocked[toCellIndex(unit.getxCoordinate(), unit.getyCoordinate())] = true;
+            }
         }
+        return blocked;
+    }
+
+    private boolean isInsideField(int x, int y) {
+        return x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT;
+    }
+
+    private int toCellIndex(int x, int y) {
+        return y * WIDTH + x;
+    }
+
+    private List<Edge> restorePath(int startCell, int targetCell, int[] previous) {
+        List<Edge> path = new ArrayList<>();
+        int currentCell = targetCell;
+        while (currentCell != startCell) {
+            path.add(new Edge(currentCell % WIDTH, currentCell / WIDTH));
+            currentCell = previous[currentCell];
+        }
+        path.add(new Edge(startCell % WIDTH, startCell / WIDTH));
         Collections.reverse(path);
         return path;
     }
