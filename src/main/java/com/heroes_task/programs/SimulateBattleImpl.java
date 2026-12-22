@@ -5,12 +5,11 @@ import com.battle.heroes.army.Unit;
 import com.battle.heroes.army.programs.PrintBattleLog;
 import com.battle.heroes.army.programs.SimulateBattle;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.Iterator;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
+import java.util.Queue;
 
 public class SimulateBattleImpl implements SimulateBattle {
     private static final Comparator<Unit> ATTACK_DESCENDING =
@@ -20,53 +19,50 @@ public class SimulateBattleImpl implements SimulateBattle {
 
     @Override
     public void simulate(Army playerArmy, Army computerArmy) throws InterruptedException {
-        LinkedHashSet<Unit> playerUnits = getAliveUnits(playerArmy);
-        LinkedHashSet<Unit> computerUnits = getAliveUnits(computerArmy);
+        Queue<Unit> playerUnits = getAliveUnits(playerArmy);
+        Queue<Unit> computerUnits = getAliveUnits(computerArmy);
 
         while (!playerUnits.isEmpty() && !computerUnits.isEmpty()) {
-            playRound(playerUnits, computerUnits);
+            Queue<Unit> playerTurns = createTurnOrder(playerUnits);
+            Queue<Unit> computerTurns = createTurnOrder(computerUnits);
+            boolean playerTurn = true;
+
+            while (!playerTurns.isEmpty() || !computerTurns.isEmpty()) {
+                Queue<Unit> turns = playerTurn ? playerTurns : computerTurns;
+                playerTurn = !playerTurn;
+                if (!hasLivingUnit(turns)) {
+                    continue;
+                }
+
+                attack(turns.remove());
+                if (!hasLivingUnit(playerUnits) || !hasLivingUnit(computerUnits)) {
+                    return;
+                }
+            }
+
+            playerUnits.removeIf(unit -> !unit.isAlive());
+            computerUnits.removeIf(unit -> !unit.isAlive());
         }
     }
 
-    private void playRound(Set<Unit> playerUnits, Set<Unit> computerUnits) throws InterruptedException {
-        LinkedHashSet<Unit> playerTurns = createTurnOrder(playerUnits);
-        LinkedHashSet<Unit> computerTurns = createTurnOrder(computerUnits);
-
-        while (!playerTurns.isEmpty() || !computerTurns.isEmpty()) {
-            playTurn(playerTurns, computerUnits, computerTurns);
-            if (computerUnits.isEmpty()) {
-                return;
-            }
-            playTurn(computerTurns, playerUnits, playerTurns);
-            if (playerUnits.isEmpty()) {
-                return;
-            }
-        }
-    }
-
-    private void playTurn(Set<Unit> turns, Set<Unit> enemyUnits, Set<Unit> enemyTurns)
-            throws InterruptedException {
-        if (turns.isEmpty()) {
-            return;
-        }
+    private void attack(Unit attacker) throws InterruptedException {
         if (Thread.interrupted()) {
             throw new InterruptedException("Battle interrupted");
         }
-
-        Iterator<Unit> iterator = turns.iterator();
-        Unit attacker = iterator.next();
-        iterator.remove();
-
         Unit target = attacker.getProgram().attack();
         printBattleLog.printBattleLog(attacker, target);
-        if (target != null && !target.isAlive()) {
-            enemyUnits.remove(target);
-            enemyTurns.remove(target);
-        }
     }
 
-    private LinkedHashSet<Unit> getAliveUnits(Army army) {
-        LinkedHashSet<Unit> units = new LinkedHashSet<>();
+    private boolean hasLivingUnit(Queue<Unit> units) {
+        // За один удар могут погибнуть несколько бойцов. Достаточно найти первого живого.
+        while (!units.isEmpty() && !units.element().isAlive()) {
+            units.remove();
+        }
+        return !units.isEmpty();
+    }
+
+    private Queue<Unit> getAliveUnits(Army army) {
+        Queue<Unit> units = new ArrayDeque<>();
         for (Unit unit : army.getUnits()) {
             if (unit.isAlive()) {
                 units.add(unit);
@@ -75,10 +71,9 @@ public class SimulateBattleImpl implements SimulateBattle {
         return units;
     }
 
-    private LinkedHashSet<Unit> createTurnOrder(Set<Unit> units) {
+    private Queue<Unit> createTurnOrder(Queue<Unit> units) {
         List<Unit> sortedUnits = new ArrayList<>(units);
         sortedUnits.sort(ATTACK_DESCENDING);
-        // Сохраняем порядок и можем сразу удалить погибшего до его хода.
-        return new LinkedHashSet<>(sortedUnits);
+        return new ArrayDeque<>(sortedUnits);
     }
 }
